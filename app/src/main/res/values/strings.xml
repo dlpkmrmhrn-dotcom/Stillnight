@@ -1,0 +1,44 @@
+<resources>
+    <string name="app_name">Stillnight</string>
+
+    <!-- Navigation -->
+    <string name="nav_tonight">Tonight</string>
+    <string name="nav_history">History</string>
+    <string name="nav_alarm">Alarm</string>
+    <string name="nav_rules">Rules</string>
+
+    <!-- Statuses -->
+    <string name="status_awake">Awake</string>
+    <string name="status_pending_onset">Verifying Inactivity</string>
+    <string name="status_sleeping">Asleep</string>
+    <string name="status_brief_interruption">Brief Interruption</string>
+    <string name="status_completed">Wake Confirmed</string>
+
+    <!-- Permissions -->
+    <string name="perm_usage_title">Usage Access</string>
+    <string name="perm_usage_desc">Detects your last screen interaction at night to estimate bedtime accurately.</string>
+    <string name="perm_phone_title">Call State Detection</string>
+    <string name="perm_phone_desc">Identifies brief phone calls during sleep so they are not counted as waking up.</string>
+    <string name="perm_notif_title">Alarm &amp; Sleep Alerts</string>
+    <string name="perm_notif_desc">Delivers your morning wake alarm and sleep onset check notifications.</string>
+    <string name="perm_exact_alarm_title">Exact Wake Alarm</string>
+    <string name="perm_exact_alarm_desc">Rings on time so your morning alarm dismissal logs your exact wake time.</string>
+
+    <!-- Actions -->
+    <string name="action_grant">Enable</string>
+    <string name="action_enabled">Active</string>
+    <string name="action_scan_night">Scan Last Night</string>
+    <string name="action_mark_bedtime">Start Sleep Check</string>
+    <string name="action_dismiss_alarm">Dismiss Alarm</string>
+    <string name="action_snooze_alarm">Snooze 5 min</string>
+    <string name="action_simulate_night">Try Night Simulator</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+
+    <!-- Notifications -->
+    <string name="channel_alarm_name">Morning Wake Alarm</string>
+    <string name="channel_alarm_desc">Rings at your scheduled wake time and logs sleep duration on dismissal.</string>
+    <string name="channel_sleep_name">Sleep Detection</string>
+    <string name="channel_sleep_desc">Status updates for the 30-minute inactivity check and sleep tracking.</string>
+</resources>

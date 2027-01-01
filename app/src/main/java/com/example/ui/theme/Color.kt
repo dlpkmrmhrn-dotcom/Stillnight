@@ -1,0 +1,32 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Nocturnal Sanctuary Palette (Dark - Primary)
+val MidnightBg = Color(0xFF0B1020)
+val TwilightSurface = Color(0xFF121A2F)
+val TwilightElevated = Color(0xFF1C2642)
+val TwilightOutline = Color(0xFF2B385C)
+val MoonlightText = Color(0xFFEDF1FA)
+val MoonlightMuted = Color(0xFF9AA7C4)
+val PeriwinklePrimary = Color(0xFF8DA2FB)
+val OnPeriwinkle = Color(0xFF0F1733)
+val PeriwinkleContainer = Color(0xFF233059)
+val TranquilMint = Color(0xFF6EE7B7)
+val OnTranquilMint = Color(0xFF062C22)
+val MintContainer = Color(0xFF133630)
+val SunriseAmber = Color(0xFFF5B971)
+val OnSunriseAmber = Color(0xFF331E04)
+val AmberContainer = Color(0xFF3F2B12)
+val SoftRoseError = Color(0xFFF88C9A)
+
+// Soft Dawn Palette (Light Fallback)
+val DawnBg = Color(0xFFF5F7FC)
+val DawnSurface = Color(0xFFFFFFFF)
+val DawnElevated = Color(0xFFEAEFFA)
+val DawnOutline = Color(0xFFC9D4EA)
+val DawnText = Color(0xFF141B30)
+val DawnMuted = Color(0xFF566280)
+val DawnPrimary = Color(0xFF4355B9)
+val DawnMint = Color(0xFF0D7A5F)
+val DawnAmber = Color(0xFF9C5D00)

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="midnight_bg">#0B1020</color>
+    <color name="midnight_surface">#131A2E</color>
+    <color name="moon_indigo">#8DA2FB</color>
+    <color name="sunrise_amber">#F5B971</color>
+</resources>

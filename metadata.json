@@ -1,0 +1,6 @@
+{
+  "name": "Stillnight",
+  "description": "Sleep tracker that detects your last phone usage, confirms sleep after 30 minutes of inactivity, ignores brief calls, and logs morning alarm dismissals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
