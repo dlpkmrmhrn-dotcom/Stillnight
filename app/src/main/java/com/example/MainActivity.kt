@@ -59,6 +59,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.tracking.PermissionHelper
 import com.example.ui.SleepViewModel
 import com.example.ui.screens.AlarmScreen
+import com.example.ui.screens.BedsideClockScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.NightSimulatorSheet
 import com.example.ui.screens.RulesScreen
@@ -90,7 +91,7 @@ private val destinations = listOf(
     ),
     NavDestination(
         route = StillnightRoutes.HISTORY,
-        label = "History",
+        label = "Insights",
         selectedIcon = Icons.Rounded.Insights,
         unselectedIcon = Icons.Outlined.Insights,
         testTag = "nav_history",
@@ -116,8 +117,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            StillnightTheme(darkTheme = true) {
-                StillnightRoot()
+            val vm: SleepViewModel = viewModel()
+            val uiState by vm.uiState.collectAsStateWithLifecycle()
+            StillnightTheme(darkTheme = true, oledMode = uiState.rules.oledBedsideMode) {
+                StillnightRoot(viewModel = vm)
             }
         }
     }
@@ -133,7 +136,6 @@ fun StillnightRoot(viewModel: SleepViewModel = viewModel()) {
     val currentRoute = backStackEntry?.destination?.route ?: StillnightRoutes.TONIGHT
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // Refresh special & runtime permissions whenever returning from Android Settings
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -160,6 +162,55 @@ fun StillnightRoot(viewModel: SleepViewModel = viewModel()) {
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { viewModel.refreshPermissions() }
+
+    // Zero-permission Storage Access Framework backup launchers
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(viewModel.buildJsonBackup().toByteArray(Charsets.UTF_8))
+                }
+            }.onSuccess {
+                viewModel.markBackupExported("JSON")
+            }.onFailure {
+                viewModel.showMessage("Could not write JSON backup")
+            }
+        }
+    }
+
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(viewModel.buildCsvBackup().toByteArray(Charsets.UTF_8))
+                }
+            }.onSuccess {
+                viewModel.markBackupExported("CSV")
+            }.onFailure {
+                viewModel.showMessage("Could not write CSV export")
+            }
+        }
+    }
+
+    val importJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    input.bufferedReader(Charsets.UTF_8).readText()
+                }
+            }.onSuccess { raw ->
+                if (raw != null) viewModel.importJsonBackup(raw)
+            }.onFailure {
+                viewModel.showMessage("Could not read selected file")
+            }
+        }
+    }
 
     val requestUsageAccess = {
         runCatching { context.startActivity(PermissionHelper.createUsageAccessIntent(context)) }
@@ -264,12 +315,24 @@ fun StillnightRoot(viewModel: SleepViewModel = viewModel()) {
                                 onOpenSimulator = viewModel::openSimulator,
                                 onOpenAlarmTab = { navigateTo(StillnightRoutes.ALARM) },
                                 onOpenRulesTab = { navigateTo(StillnightRoutes.RULES) },
+                                onToggleChecklist = viewModel::toggleChecklistItem,
+                                onOpenScoreBreakdown = { viewModel.setShowScoreBreakdown(true) },
+                                onDismissScoreBreakdown = { viewModel.setShowScoreBreakdown(false) },
+                                onSelectLatestSession = {
+                                    uiState.latestSession?.let { s ->
+                                        viewModel.selectSession(s)
+                                        navigateTo(StillnightRoutes.HISTORY)
+                                    }
+                                },
                             )
                         }
                         composable(StillnightRoutes.HISTORY) {
                             HistoryScreen(
                                 uiState = uiState,
+                                onSelectChartMode = viewModel::setHistoryChartMode,
                                 onSelectSession = viewModel::selectSession,
+                                onSelectSessionById = viewModel::selectSessionById,
+                                onSaveReflection = viewModel::saveSessionReflection,
                                 onDeleteSession = viewModel::deleteSession,
                                 onClearSimulated = viewModel::clearSimulatedSessions,
                                 onOpenSimulator = viewModel::openSimulator,
@@ -282,7 +345,11 @@ fun StillnightRoot(viewModel: SleepViewModel = viewModel()) {
                                 onOpenTimePicker = { viewModel.setShowTimePicker(true) },
                                 onDismissTimePicker = { viewModel.setShowTimePicker(false) },
                                 onSetAlarmTime = viewModel::setAlarmTime,
+                                onOpenBedtimePicker = { viewModel.setShowBedtimePicker(true) },
+                                onDismissBedtimePicker = { viewModel.setShowBedtimePicker(false) },
+                                onSetTargetBedtime = viewModel::setTargetBedtime,
                                 onPreviewAlarm = viewModel::previewAlarmScreen,
+                                onOpenBedsideClock = { viewModel.setShowBedsideClock(true) },
                                 onRequestExactAlarm = requestExactAlarm,
                             )
                         }
@@ -294,6 +361,9 @@ fun StillnightRoot(viewModel: SleepViewModel = viewModel()) {
                                 onRequestPhonePermission = requestPhonePermission,
                                 onRequestNotificationPermission = requestNotificationPermission,
                                 onRequestExactAlarm = requestExactAlarm,
+                                onExportJson = { exportJsonLauncher.launch("stillnight-backup.json") },
+                                onExportCsv = { exportCsvLauncher.launch("stillnight-sleep-log.csv") },
+                                onImportJson = { importJsonLauncher.launch(arrayOf("application/json", "text/*")) },
                                 onOpenSimulator = viewModel::openSimulator,
                             )
                         }
@@ -311,6 +381,14 @@ fun StillnightRoot(viewModel: SleepViewModel = viewModel()) {
             onUpdateConfig = viewModel::updateSimulatorConfig,
             onSave = viewModel::saveSimulatedSession,
             onDismiss = viewModel::closeSimulator,
+        )
+    }
+
+    if (uiState.showBedsideClock) {
+        BedsideClockScreen(
+            rules = uiState.rules,
+            trackingState = uiState.liveSnapshot.state,
+            onExit = { viewModel.setShowBedsideClock(false) },
         )
     }
 }

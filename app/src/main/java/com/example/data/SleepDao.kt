@@ -39,6 +39,16 @@ interface SleepDao {
         return sessionId
     }
 
+    @Query(
+        "UPDATE sleep_sessions SET moodRating = :moodRating, tagsCsv = :tagsCsv, noteText = :noteText WHERE id = :id",
+    )
+    suspend fun updateSessionReflection(
+        id: Long,
+        moodRating: String?,
+        tagsCsv: String,
+        noteText: String,
+    )
+
     @Query("DELETE FROM sleep_sessions WHERE id = :id")
     suspend fun deleteSessionById(id: Long)
 

@@ -6,6 +6,7 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private val StillnightDarkScheme = darkColorScheme(
@@ -28,6 +29,29 @@ private val StillnightDarkScheme = darkColorScheme(
     surfaceVariant = TwilightElevated,
     onSurfaceVariant = MoonlightMuted,
     outline = TwilightOutline,
+    error = SoftRoseError,
+)
+
+private val StillnightOledScheme = darkColorScheme(
+    primary = Color(0xFF7B90EE),
+    onPrimary = Color(0xFF060A18),
+    primaryContainer = Color(0xFF141C33),
+    onPrimaryContainer = Color(0xFFD6DDF2),
+    secondary = Color(0xFF56D4A3),
+    onSecondary = Color(0xFF042119),
+    secondaryContainer = Color(0xFF0B251F),
+    onSecondaryContainer = Color(0xFF56D4A3),
+    tertiary = Color(0xFFE3A65B),
+    onTertiary = Color(0xFF261503),
+    tertiaryContainer = Color(0xFF261A0A),
+    onTertiaryContainer = Color(0xFFE3A65B),
+    background = Color(0xFF000000),
+    onBackground = Color(0xFFE3E8F5),
+    surface = Color(0xFF090C14),
+    onSurface = Color(0xFFE3E8F5),
+    surfaceVariant = Color(0xFF131826),
+    onSurfaceVariant = Color(0xFF8390AE),
+    outline = Color(0xFF202840),
     error = SoftRoseError,
 )
 
@@ -63,9 +87,14 @@ val StillnightShapes = Shapes(
 @Composable
 fun StillnightTheme(
     darkTheme: Boolean = true,
+    oledMode: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) StillnightDarkScheme else StillnightLightScheme
+    val colorScheme = when {
+        darkTheme && oledMode -> StillnightOledScheme
+        darkTheme -> StillnightDarkScheme
+        else -> StillnightLightScheme
+    }
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography,

@@ -85,8 +85,10 @@ fun OnsetCountdownRing(
     trackColor: Color,
     size: Dp = 176.dp,
     strokeWidth: Dp = 10.dp,
+    breathingActive: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val haloScale = rememberBreathingScale(active = breathingActive)
     Box(
         modifier = Modifier.size(size),
         contentAlignment = Alignment.Center,
@@ -97,12 +99,15 @@ fun OnsetCountdownRing(
             val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
             val topLeft = Offset(inset, inset)
 
-            // Soft radial glow behind the ring
+            // Soft radial breathing glow behind the ring
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(accentColor.copy(alpha = 0.16f), Color.Transparent),
+                    colors = listOf(
+                        accentColor.copy(alpha = if (breathingActive) 0.24f else 0.14f),
+                        Color.Transparent,
+                    ),
                     center = Offset(this.size.width / 2f, this.size.height / 2f),
-                    radius = this.size.minDimension * 0.52f,
+                    radius = this.size.minDimension * 0.52f * haloScale,
                 ),
             )
 

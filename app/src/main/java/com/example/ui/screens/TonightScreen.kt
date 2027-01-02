@@ -23,8 +23,10 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NightlightRound
 import androidx.compose.material.icons.rounded.PhonePaused
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Security
@@ -32,12 +34,15 @@ import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,20 +54,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.domain.SleepScoreBreakdown
 import com.example.domain.SleepSource
 import com.example.domain.SleepTrackingState
 import com.example.domain.TimeFormatters
 import com.example.ui.SleepUiState
+import com.example.ui.components.GlassCard
 import com.example.ui.components.OnsetCountdownRing
-import com.example.ui.components.SleepTimelineBar
+import com.example.ui.components.SleepClockDial24H
+import com.example.ui.components.SleepScoreRing
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.MonoTimestampStyle
 import kotlinx.coroutines.delay
@@ -79,8 +90,13 @@ fun TonightScreen(
     onOpenSimulator: () -> Unit,
     onOpenAlarmTab: () -> Unit,
     onOpenRulesTab: () -> Unit,
+    onToggleChecklist: (String) -> Unit,
+    onOpenScoreBreakdown: () -> Unit,
+    onDismissScoreBreakdown: () -> Unit,
+    onSelectLatestSession: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptic = LocalHapticFeedback.current
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(uiState.liveSnapshot.state) {
         while (true) {
@@ -91,6 +107,8 @@ fun TonightScreen(
 
     val snap = uiState.liveSnapshot
     val rules = uiState.rules
+    val scoreBreakdown = uiState.latestScoreBreakdown
+    val breathingActive = snap.state == SleepTrackingState.PENDING_ONSET || snap.state == SleepTrackingState.SLEEPING
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -98,11 +116,10 @@ fun TonightScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         item {
-            // Atmospheric night-sky hero banner
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp),
+                    .height(210.dp),
             ) {
                 val previewPainter = if (LocalInspectionMode.current) {
                     painterResource(R.drawable.img_sleep_hero_1798815457457)
@@ -124,7 +141,7 @@ fun TonightScreen(
                             Brush.verticalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
+                                    MaterialTheme.colorScheme.background.copy(alpha = 0.6f),
                                     MaterialTheme.colorScheme.background,
                                 ),
                             ),
@@ -186,12 +203,8 @@ fun TonightScreen(
                     .padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Live tracker dial card
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = MaterialTheme.shapes.extraLarge,
-                    tonalElevation = 2.dp,
-                ) {
+                // Live tracker dial card with breathing glow
+                GlassCard {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -211,6 +224,7 @@ fun TonightScreen(
                                 else -> MaterialTheme.colorScheme.primary
                             },
                             trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            breathingActive = breathingActive,
                         ) {
                             AnimatedContent(targetState = ringData, label = "ringContent") { data ->
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -239,7 +253,6 @@ fun TonightScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
 
-                        // Action buttons adapting to state
                         when (snap.state) {
                             SleepTrackingState.AWAKE -> {
                                 Row(
@@ -247,7 +260,10 @@ fun TonightScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     Button(
-                                        onClick = onStartSleepCheck,
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onStartSleepCheck()
+                                        },
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(52.dp)
@@ -320,7 +336,10 @@ fun TonightScreen(
 
                             SleepTrackingState.SLEEPING, SleepTrackingState.IN_INTERRUPTION -> {
                                 Button(
-                                    onClick = onLogWake,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onLogWake()
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(52.dp)
@@ -343,13 +362,213 @@ fun TonightScreen(
                     }
                 }
 
-                // Compact Morning Alarm + Active Rules row
+                // Sleep Score, Debt & Streak intelligence strip (shown once at least 1 session exists)
+                if (scoreBreakdown != null) {
+                    GlassCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.extraLarge)
+                            .clickable(onClick = onOpenScoreBreakdown)
+                            .testTag("sleep_score_card"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            SleepScoreRing(
+                                score = scoreBreakdown.totalScore,
+                                gradeLabel = scoreBreakdown.gradeLabel,
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "Sleep Score",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "Details",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    val debtMin = uiState.weeklyDebtMinutes
+                                    Column {
+                                        Text(
+                                            text = if (debtMin > 0) "7d debt" else "7d surplus",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Text(
+                                            text = TimeFormatters.formatDuration(kotlin.math.abs(debtMin)),
+                                            style = MonoTimestampStyle,
+                                            color = if (debtMin > 30) {
+                                                MaterialTheme.colorScheme.tertiary
+                                            } else {
+                                                MaterialTheme.colorScheme.secondary
+                                            },
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = "Bedtime streak",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.LocalFireDepartment,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.tertiary,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Text(
+                                                text = "${uiState.consistencyStreak} nights",
+                                                style = MonoTimestampStyle,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 24-Hour Circular Sleep Clock preview for latest night
+                val latest = uiState.latestSession
+                if (latest != null) {
+                    GlassCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.extraLarge)
+                            .clickable(onClick = onSelectLatestSession)
+                            .testTag("latest_clock_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "Latest night clock",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "${TimeFormatters.formatTime(latest.session.sleepStartMs)} → ${TimeFormatters.formatTime(latest.session.wakeTimeMs)}",
+                                        style = MonoTimestampStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                StatusPill(
+                                    label = when (latest.sleepSourceEnum) {
+                                        SleepSource.NIGHT_SIMULATOR -> "Simulated"
+                                        SleepSource.AUTO_USAGE_STATS -> "Auto scan"
+                                        SleepSource.LIVE_MONITOR -> "Live"
+                                        SleepSource.MANUAL -> "Manual"
+                                    },
+                                    containerColor = if (latest.sleepSourceEnum == SleepSource.NIGHT_SIMULATOR) {
+                                        MaterialTheme.colorScheme.tertiaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    },
+                                    contentColor = if (latest.sleepSourceEnum == SleepSource.NIGHT_SIMULATOR) {
+                                        MaterialTheme.colorScheme.tertiary
+                                    } else {
+                                        MaterialTheme.colorScheme.secondary
+                                    },
+                                    icon = if (latest.sleepSourceEnum == SleepSource.NIGHT_SIMULATOR) {
+                                        Icons.Rounded.Science
+                                    } else {
+                                        Icons.Rounded.CheckCircle
+                                    },
+                                )
+                            }
+
+                            SleepClockDial24H(
+                                sleepStartMs = latest.session.sleepStartMs,
+                                onsetConfirmedAtMs = latest.session.onsetConfirmedAtMs,
+                                wakeTimeMs = latest.session.wakeTimeMs,
+                                interruptions = latest.toInterruptionRecords(),
+                                wakeSource = latest.wakeSourceEnum,
+                                netSleepMinutes = latest.session.netSleepMinutes,
+                                sleepScore = scoreBreakdown?.totalScore ?: latest.session.sleepScore,
+                            )
+
+                            Text(
+                                text = latest.session.explanation,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    GlassCard {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "How Stillnight tracks your sleep",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Put your phone down at night (e.g., 10:00 PM). After ${rules.onsetCheckDelayMinutes} minutes of inactivity, sleep is anchored back to 10:00 PM. Brief calls under ${rules.maxBriefInterruptionMinutes} minutes never end your sleep, and morning alarm dismissal logs your exact wake time.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedButton(
+                                onClick = onOpenSimulator,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("open_simulator_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Science,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text("Try Night Simulator", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+
+                // Quick Alarm & Rules shortcuts
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
+                    GlassCard(
                         shape = MaterialTheme.shapes.large,
                         modifier = Modifier
                             .weight(1f)
@@ -377,15 +596,18 @@ fun TonightScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = if (rules.alarmEnabled) "Wake alarm on" else "Wake alarm off",
+                                text = if (rules.alarmEnabled) {
+                                    "Fade-in ${rules.alarmFadeInSeconds}s"
+                                } else {
+                                    "Wake alarm off"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
 
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
+                    GlassCard(
                         shape = MaterialTheme.shapes.large,
                         modifier = Modifier
                             .weight(1f)
@@ -417,12 +639,81 @@ fun TonightScreen(
                     }
                 }
 
-                // Missing permissions prompt card (only when Usage Access is not yet enabled)
+                // Daily Wind-Down Checklist
+                if (uiState.checklist.isNotEmpty()) {
+                    val doneCount = uiState.checklist.count { it.completed }
+                    GlassCard {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Wind-down routine",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "$doneCount/${uiState.checklist.size}",
+                                    style = MonoTimestampStyle,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                )
+                            }
+                            uiState.checklist.forEach { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onToggleChecklist(item.id)
+                                        }
+                                        .padding(horizontal = 4.dp)
+                                        .testTag("checklist_${item.id}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (item.completed) {
+                                            Icons.Rounded.CheckCircle
+                                        } else {
+                                            Icons.Rounded.RadioButtonUnchecked
+                                        },
+                                        contentDescription = if (item.completed) "Completed" else "Not completed",
+                                        tint = if (item.completed) {
+                                            MaterialTheme.colorScheme.secondary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Text(
+                                        text = item.label,
+                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                            textDecoration = if (item.completed) TextDecoration.LineThrough else TextDecoration.None,
+                                        ),
+                                        color = if (item.completed) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Missing permissions prompt card
                 if (!uiState.permissions.usageAccessGranted) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                        shape = MaterialTheme.shapes.large,
-                    ) {
+                    GlassCard(shape = MaterialTheme.shapes.large) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -457,121 +748,125 @@ fun TonightScreen(
                         }
                     }
                 }
-
-                // Latest recorded night or calm empty state with Night Simulator launcher
-                val latest = uiState.latestSession
-                if (latest != null) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = MaterialTheme.shapes.extraLarge,
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "Latest sleep",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = TimeFormatters.formatDuration(latest.session.netSleepMinutes),
-                                        style = MaterialTheme.typography.headlineLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                                StatusPill(
-                                    label = when (latest.sleepSourceEnum) {
-                                        SleepSource.NIGHT_SIMULATOR -> "Simulated"
-                                        SleepSource.AUTO_USAGE_STATS -> "Auto scan"
-                                        SleepSource.LIVE_MONITOR -> "Live"
-                                        SleepSource.MANUAL -> "Manual"
-                                    },
-                                    containerColor = if (latest.sleepSourceEnum == SleepSource.NIGHT_SIMULATOR) {
-                                        MaterialTheme.colorScheme.tertiaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.secondaryContainer
-                                    },
-                                    contentColor = if (latest.sleepSourceEnum == SleepSource.NIGHT_SIMULATOR) {
-                                        MaterialTheme.colorScheme.tertiary
-                                    } else {
-                                        MaterialTheme.colorScheme.secondary
-                                    },
-                                    icon = if (latest.sleepSourceEnum == SleepSource.NIGHT_SIMULATOR) {
-                                        Icons.Rounded.Science
-                                    } else {
-                                        Icons.Rounded.CheckCircle
-                                    },
-                                )
-                            }
-
-                            SleepTimelineBar(
-                                sleepStartMs = latest.session.sleepStartMs,
-                                onsetConfirmedAtMs = latest.session.onsetConfirmedAtMs,
-                                wakeTimeMs = latest.session.wakeTimeMs,
-                                interruptions = latest.toInterruptionRecords(),
-                                wakeSource = latest.wakeSourceEnum,
-                            )
-
-                            Text(
-                                text = latest.session.explanation,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                } else {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = MaterialTheme.shapes.extraLarge,
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = "How Stillnight tracks your sleep",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = "Put your phone down at night (e.g., 10:00 PM). After ${rules.onsetCheckDelayMinutes} minutes of inactivity, sleep is anchored back to 10:00 PM. Brief calls under ${rules.maxBriefInterruptionMinutes} minutes never end your sleep, and morning alarm dismissal logs your exact wake time.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            OutlinedButton(
-                                onClick = onOpenSimulator,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("open_simulator_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Science,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.size(8.dp))
-                                Text(
-                                    text = "Try Night Simulator",
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
+    }
+
+    if (uiState.showScoreBreakdownSheet && scoreBreakdown != null) {
+        ScoreBreakdownSheet(
+            breakdown = scoreBreakdown,
+            targetBedtimeLabel = TimeFormatters.formatHourMinute(rules.targetBedtimeHour, rules.targetBedtimeMinute),
+            onDismiss = onDismissScoreBreakdown,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ScoreBreakdownSheet(
+    breakdown: SleepScoreBreakdown,
+    targetBedtimeLabel: String,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                SleepScoreRing(
+                    score = breakdown.totalScore,
+                    gradeLabel = breakdown.gradeLabel,
+                    size = 92.dp,
+                )
+                Column {
+                    Text(
+                        text = "Sleep Score Breakdown",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Transparent on-device formula from your last night.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            ScoreSubBar(
+                label = "Duration vs. goal",
+                points = breakdown.durationScore,
+                maxPoints = 50,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            ScoreSubBar(
+                label = "Restfulness (brief interruptions filtered)",
+                points = breakdown.efficiencyScore,
+                maxPoints = 25,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+            ScoreSubBar(
+                label = "Bedtime consistency (target $targetBedtimeLabel)",
+                points = breakdown.consistencyScore,
+                maxPoints = 25,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+            ) {
+                Text("Done")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScoreSubBar(
+    label: String,
+    points: Int,
+    maxPoints: Int,
+    color: Color,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = "$points / $maxPoints",
+                style = MonoTimestampStyle,
+                color = color,
+            )
+        }
+        LinearProgressIndicator(
+            progress = { (points.toFloat() / maxPoints.toFloat()).coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp)),
+            color = color,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+        )
     }
 }
 

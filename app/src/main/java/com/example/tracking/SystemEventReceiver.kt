@@ -78,6 +78,14 @@ class SystemEventReceiver : BroadcastReceiver() {
                         if (rules.alarmEnabled) {
                             WakeAlarmScheduler.scheduleNextAlarm(app, rules.alarmHour, rules.alarmMinute)
                         }
+                        if (rules.windDownEnabled) {
+                            com.example.alarm.WindDownScheduler.schedule(
+                                app,
+                                rules.targetBedtimeHour,
+                                rules.targetBedtimeMinute,
+                                rules.windDownMinutesBefore,
+                            )
+                        }
                         val snap = app.container.repository.getLiveSnapshot()
                         if (snap.state == SleepTrackingState.PENDING_ONSET) {
                             val due = snap.pendingCheckDueMs

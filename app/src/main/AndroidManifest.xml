@@ -57,6 +57,11 @@
             android:name=".alarm.WakeAlarmReceiver"
             android:exported="false" />
 
+        <!-- Handles daily bedtime wind-down notification -->
+        <receiver
+            android:name=".alarm.WindDownReceiver"
+            android:exported="false" />
+
         <!-- Listens for system Clock app alarm dismissals and device reboot -->
         <receiver
             android:name=".tracking.SystemEventReceiver"

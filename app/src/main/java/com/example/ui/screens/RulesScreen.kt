@@ -16,6 +16,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Science
@@ -25,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.SleepRules
 import com.example.domain.TimeFormatters
 import com.example.ui.SleepUiState
+import com.example.ui.components.GlassCard
 import com.example.ui.theme.MonoTimestampStyle
 import kotlin.math.roundToInt
 
@@ -49,6 +52,9 @@ fun RulesScreen(
     onRequestPhonePermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onRequestExactAlarm: () -> Unit,
+    onExportJson: () -> Unit,
+    onExportCsv: () -> Unit,
+    onImportJson: () -> Unit,
     onOpenSimulator: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -69,12 +75,12 @@ fun RulesScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = "Detection Rules",
+                    text = "Rules & Backup",
                     style = MaterialTheme.typography.headlineLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
-                    text = "Fine-tune the inactivity onset check and brief interruption filtering.",
+                    text = "Configure onset verification, OLED theme, permissions, and local backups.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -83,9 +89,7 @@ fun RulesScreen(
 
         // Core algorithm thresholds
         item {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = MaterialTheme.shapes.extraLarge,
+            GlassCard(
                 modifier = Modifier
                     .widthIn(max = 600.dp)
                     .fillMaxWidth(),
@@ -94,7 +98,6 @@ fun RulesScreen(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    // 30-min check delay
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -142,7 +145,6 @@ fun RulesScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
 
-                    // Brief interruption cap
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -172,7 +174,7 @@ fun RulesScreen(
                             )
                         }
                         Text(
-                            text = "Calls or quick glances up to ${rules.maxBriefInterruptionMinutes} min (like a 2-min call at 2:00 AM) are logged and ignored as wake time.",
+                            text = "Calls or quick glances up to ${rules.maxBriefInterruptionMinutes} min are logged and ignored as wake time.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -189,7 +191,6 @@ fun RulesScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
 
-                    // Nightly goal
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -248,11 +249,123 @@ fun RulesScreen(
             }
         }
 
+        // Appearance card (Pure-black OLED toggle)
+        item {
+            GlassCard(
+                modifier = Modifier
+                    .widthIn(max = 600.dp)
+                    .fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DarkMode,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column {
+                            Text(
+                                text = "Pure-Black OLED mode",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Switches background to true black for dim bedside viewing.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = rules.oledBedsideMode,
+                        onCheckedChange = { checked -> onUpdateRules { it.copy(oledBedsideMode = checked) } },
+                        modifier = Modifier.testTag("rule_oled_switch"),
+                    )
+                }
+            }
+        }
+
+        // Offline Backup & Export card (zero-permission SAF pickers)
+        item {
+            GlassCard(
+                modifier = Modifier
+                    .widthIn(max = 600.dp)
+                    .fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Offline Backup & Export",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = rules.lastBackupMs?.let {
+                                "Last exported ${TimeFormatters.formatDate(it)} at ${TimeFormatters.formatTime(it)}"
+                            } ?: "100% private on device. Export anytime without accounts or cloud access.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onExportJson,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("export_json_button"),
+                        ) {
+                            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text("JSON")
+                        }
+                        OutlinedButton(
+                            onClick = onExportCsv,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("export_csv_button"),
+                        ) {
+                            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text("CSV")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onImportJson,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("import_json_button"),
+                    ) {
+                        Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text("Import JSON Backup")
+                    }
+                }
+            }
+        }
+
         // Permissions checklist card
         item {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = MaterialTheme.shapes.extraLarge,
+            GlassCard(
                 modifier = Modifier
                     .widthIn(max = 600.dp)
                     .fillMaxWidth(),

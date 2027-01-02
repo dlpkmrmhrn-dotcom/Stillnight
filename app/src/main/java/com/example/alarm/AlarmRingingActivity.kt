@@ -201,15 +201,35 @@ class AlarmRingingActivity : ComponentActivity() {
             val rules = app.container.repository.getRules()
             val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            ringtone = runCatching {
+            val activeRingtone = runCatching {
                 RingtoneManager.getRingtone(this@AlarmRingingActivity, alarmUri)?.apply {
                     audioAttributes = AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ALARM)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && rules.alarmFadeInSeconds > 0) {
+                        volume = 0.08f
+                    }
                     play()
                 }
             }.getOrNull()
+            ringtone = activeRingtone
+
+            if (activeRingtone != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && rules.alarmFadeInSeconds > 0) {
+                launch {
+                    val steps = 20
+                    val stepDelayMs = (rules.alarmFadeInSeconds * 1000L / steps).coerceAtLeast(250L)
+                    for (step in 1..steps) {
+                        delay(stepDelayMs)
+                        val nextVol = (0.08f + (0.92f * step / steps)).coerceIn(0f, 1f)
+                        runCatching {
+                            if (ringtone?.isPlaying == true) {
+                                ringtone?.volume = nextVol
+                            }
+                        }
+                    }
+                }
+            }
 
             if (rules.alarmVibrate) {
                 val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

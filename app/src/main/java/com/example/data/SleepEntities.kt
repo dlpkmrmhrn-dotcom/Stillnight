@@ -6,8 +6,10 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import com.example.domain.HabitTag
 import com.example.domain.InterruptionRecord
 import com.example.domain.InterruptionType
+import com.example.domain.SleepMood
 import com.example.domain.SleepSource
 import com.example.domain.WakeSource
 
@@ -25,6 +27,10 @@ data class SleepSessionEntity(
     val sleepSource: String,
     val explanation: String,
     val createdAtMs: Long = System.currentTimeMillis(),
+    val sleepScore: Int? = null,
+    val moodRating: String? = null,
+    val tagsCsv: String = "",
+    val noteText: String = "",
 )
 
 @Entity(
@@ -62,6 +68,16 @@ data class SleepSessionWithInterruptions(
 
     val sleepSourceEnum: SleepSource
         get() = runCatching { SleepSource.valueOf(session.sleepSource) }.getOrDefault(SleepSource.AUTO_USAGE_STATS)
+
+    val moodEnum: SleepMood?
+        get() = session.moodRating?.let { runCatching { SleepMood.valueOf(it) }.getOrNull() }
+
+    val habitTags: List<HabitTag>
+        get() = session.tagsCsv
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .mapNotNull { id -> HabitTag.entries.firstOrNull { it.id == id } }
 
     fun toInterruptionRecords(): List<InterruptionRecord> =
         interruptions.sortedBy { it.startMs }.map {

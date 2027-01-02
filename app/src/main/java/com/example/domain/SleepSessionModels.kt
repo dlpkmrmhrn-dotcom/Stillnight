@@ -80,8 +80,22 @@ data class SleepRules(
     val autoDetectEnabled: Boolean = true,
     /** Whether call state interruption filtering is enabled. */
     val callFilteringEnabled: Boolean = true,
-    /** User-selected night window start offset for display / reference. */
+    /** User-selected snooze duration in minutes. */
     val snoozeMinutes: Int = 5,
+    /** True-black #000000 theme toggle for ultra-dim bedside viewing. */
+    val oledBedsideMode: Boolean = false,
+    /** Target bedtime hour (0..23) used for consistency streaks and wind-down reminders. */
+    val targetBedtimeHour: Int = 22,
+    /** Target bedtime minute (0..59). */
+    val targetBedtimeMinute: Int = 30,
+    /** Whether daily bedtime wind-down reminder notification is enabled. */
+    val windDownEnabled: Boolean = false,
+    /** Minutes before target bedtime to fire the wind-down reminder. */
+    val windDownMinutesBefore: Int = 45,
+    /** Progressive volume fade-in duration for the morning alarm in seconds (0 = instant). */
+    val alarmFadeInSeconds: Int = 45,
+    /** Epoch ms of the last successful local JSON/CSV backup export. */
+    val lastBackupMs: Long? = null,
 )
 
 data class LiveSleepSnapshot(

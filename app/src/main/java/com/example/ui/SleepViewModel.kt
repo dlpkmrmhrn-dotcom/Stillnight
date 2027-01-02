@@ -7,15 +7,25 @@ import androidx.lifecycle.viewModelScope
 import com.example.StillnightApp
 import com.example.alarm.AlarmRingingActivity
 import com.example.alarm.WakeAlarmScheduler
+import com.example.alarm.WindDownScheduler
 import com.example.data.SleepSessionWithInterruptions
 import com.example.domain.AnalyzedSleepResult
+import com.example.domain.CalendarDayCell
+import com.example.domain.ChecklistItem
+import com.example.domain.HabitTag
 import com.example.domain.LiveSleepSnapshot
+import com.example.domain.RegularityBarItem
+import com.example.domain.SleepAnalyticsEngine
+import com.example.domain.SleepBackupCodec
 import com.example.domain.SleepDetectionEngine
 import com.example.domain.SleepEvent
 import com.example.domain.SleepEventType
+import com.example.domain.SleepMood
 import com.example.domain.SleepRules
+import com.example.domain.SleepScoreBreakdown
 import com.example.domain.SleepSource
 import com.example.domain.TimeFormatters
+import com.example.domain.WeeklyComparison
 import com.example.tracking.PermissionHelper
 import com.example.tracking.PermissionStatus
 import com.example.tracking.UsageStatsAnalyzer
@@ -40,10 +50,17 @@ data class SimulatorConfig(
     val wakeAlarmMinute: Int = 30,
 )
 
+enum class HistoryChartMode(val label: String) {
+    OVERVIEW("Overview"),
+    REGULARITY("Regularity"),
+    CALENDAR("Calendar"),
+}
+
 data class SleepUiState(
     val rules: SleepRules = SleepRules(),
     val liveSnapshot: LiveSleepSnapshot = LiveSleepSnapshot(),
     val sessions: List<SleepSessionWithInterruptions> = emptyList(),
+    val checklist: List<ChecklistItem> = emptyList(),
     val permissions: PermissionStatus = PermissionStatus(),
     val statusMessage: String? = null,
     val isScanning: Boolean = false,
@@ -52,13 +69,44 @@ data class SleepUiState(
     val selectedSession: SleepSessionWithInterruptions? = null,
     val showSimulatorSheet: Boolean = false,
     val showTimePickerDialog: Boolean = false,
+    val showBedtimePickerDialog: Boolean = false,
+    val showScoreBreakdownSheet: Boolean = false,
+    val showBedsideClock: Boolean = false,
+    val historyChartMode: HistoryChartMode = HistoryChartMode.OVERVIEW,
 ) {
     val latestSession: SleepSessionWithInterruptions? get() = sessions.firstOrNull()
+
+    val latestScoreBreakdown: SleepScoreBreakdown?
+        get() = latestSession?.let {
+            SleepAnalyticsEngine.computeScore(
+                sleepStartMs = it.session.sleepStartMs,
+                netSleepMinutes = it.session.netSleepMinutes,
+                efficiencyPercent = it.session.efficiencyPercent,
+                rules = rules,
+            )
+        }
+
     val averageSleepMinutes: Int
         get() {
             val recent = sessions.take(7)
             return if (recent.isEmpty()) 0 else recent.map { it.session.netSleepMinutes }.average().toInt()
         }
+
+    val weeklyDebtMinutes: Int
+        get() = SleepAnalyticsEngine.computeWeeklyDebtMinutes(sessions, rules.sleepGoalMinutes)
+
+    val consistencyStreak: Int
+        get() = SleepAnalyticsEngine.computeConsistencyStreak(sessions, rules)
+
+    val weeklyComparison: WeeklyComparison
+        get() = SleepAnalyticsEngine.computeWeeklyComparison(sessions)
+
+    val regularitySeries: List<RegularityBarItem>
+        get() = SleepAnalyticsEngine.buildRegularitySeries(sessions, rules.sleepGoalMinutes)
+
+    val monthlyHeatmap: List<CalendarDayCell>
+        get() = SleepAnalyticsEngine.buildMonthlyHeatmap(sessions, rules.sleepGoalMinutes)
+
     val hasSimulatedSessions: Boolean
         get() = sessions.any { it.sleepSourceEnum == SleepSource.NIGHT_SIMULATOR }
 }
@@ -69,9 +117,13 @@ private data class LocalTransientState(
     val isScanning: Boolean = false,
     val simulatorConfig: SimulatorConfig = SimulatorConfig(),
     val simulatorResult: AnalyzedSleepResult? = null,
-    val selectedSession: SleepSessionWithInterruptions? = null,
+    val selectedSessionId: Long? = null,
     val showSimulatorSheet: Boolean = false,
     val showTimePickerDialog: Boolean = false,
+    val showBedtimePickerDialog: Boolean = false,
+    val showScoreBreakdownSheet: Boolean = false,
+    val showBedsideClock: Boolean = false,
+    val historyChartMode: HistoryChartMode = HistoryChartMode.OVERVIEW,
 )
 
 class SleepViewModel(application: Application) : AndroidViewModel(application) {
@@ -88,20 +140,27 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
         repository.rulesFlow,
         repository.liveSnapshotFlow,
         repository.sessionsFlow,
+        repository.checklistFlow,
         localState,
-    ) { rules, liveSnapshot, sessions, local ->
+    ) { rules, liveSnapshot, sessions, checklist, local ->
+        val selected = local.selectedSessionId?.let { id -> sessions.firstOrNull { it.session.id == id } }
         SleepUiState(
             rules = rules,
             liveSnapshot = liveSnapshot,
             sessions = sessions,
+            checklist = checklist,
             permissions = local.permissions,
             statusMessage = local.statusMessage,
             isScanning = local.isScanning,
             simulatorConfig = local.simulatorConfig,
             simulatorResult = local.simulatorResult,
-            selectedSession = local.selectedSession,
+            selectedSession = selected,
             showSimulatorSheet = local.showSimulatorSheet,
             showTimePickerDialog = local.showTimePickerDialog,
+            showBedtimePickerDialog = local.showBedtimePickerDialog,
+            showScoreBreakdownSheet = local.showScoreBreakdownSheet,
+            showBedsideClock = local.showBedsideClock,
+            historyChartMode = local.historyChartMode,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -116,6 +175,14 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
             if (rules.alarmEnabled) {
                 WakeAlarmScheduler.scheduleNextAlarm(app, rules.alarmHour, rules.alarmMinute)
             }
+            if (rules.windDownEnabled) {
+                WindDownScheduler.schedule(
+                    app,
+                    rules.targetBedtimeHour,
+                    rules.targetBedtimeMinute,
+                    rules.windDownMinutesBefore,
+                )
+            }
         }
     }
 
@@ -125,6 +192,24 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearStatusMessage() {
         localState.update { it.copy(statusMessage = null) }
+    }
+
+    fun setHistoryChartMode(mode: HistoryChartMode) {
+        localState.update { it.copy(historyChartMode = mode) }
+    }
+
+    fun setShowScoreBreakdown(show: Boolean) {
+        localState.update { it.copy(showScoreBreakdownSheet = show) }
+    }
+
+    fun setShowBedsideClock(show: Boolean) {
+        localState.update { it.copy(showBedsideClock = show) }
+    }
+
+    fun toggleChecklistItem(itemId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.toggleChecklistItem(itemId)
+        }
     }
 
     fun startManualSleepCheck() {
@@ -145,7 +230,6 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
     fun evaluateCheckNow() {
         viewModelScope.launch(Dispatchers.IO) {
             coordinator.runDelayedOnsetCheck(System.currentTimeMillis())
-            localState.update { it.copy(statusMessage = "Inactivity check updated") }
         }
     }
 
@@ -156,7 +240,7 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
                 source = SleepSource.LIVE_MONITOR,
                 ignoreBedtimeWindow = true,
             )
-            localState.update { it.copy(statusMessage = "Wake time logged") }
+            localState.update { it.copy(statusMessage = "Wake time logged — tap your latest night to add mood & notes") }
         }
     }
 
@@ -213,6 +297,16 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 WakeAlarmScheduler.cancelAlarm(app)
             }
+            if (updated.windDownEnabled) {
+                WindDownScheduler.schedule(
+                    app,
+                    updated.targetBedtimeHour,
+                    updated.targetBedtimeMinute,
+                    updated.windDownMinutesBefore,
+                )
+            } else {
+                WindDownScheduler.cancel(app)
+            }
             if (localState.value.showSimulatorSheet) {
                 runSimulatorInternal(localState.value.simulatorConfig, updated)
             }
@@ -229,8 +323,22 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setTargetBedtime(hour: Int, minute: Int) {
+        updateRules { it.copy(targetBedtimeHour = hour, targetBedtimeMinute = minute) }
+        localState.update {
+            it.copy(
+                showBedtimePickerDialog = false,
+                statusMessage = "Target bedtime set to ${TimeFormatters.formatHourMinute(hour, minute)}",
+            )
+        }
+    }
+
     fun setShowTimePicker(show: Boolean) {
         localState.update { it.copy(showTimePickerDialog = show) }
+    }
+
+    fun setShowBedtimePicker(show: Boolean) {
+        localState.update { it.copy(showBedtimePickerDialog = show) }
     }
 
     fun previewAlarmScreen() {
@@ -241,7 +349,23 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectSession(session: SleepSessionWithInterruptions?) {
-        localState.update { it.copy(selectedSession = session) }
+        localState.update { it.copy(selectedSessionId = session?.session?.id) }
+    }
+
+    fun selectSessionById(id: Long) {
+        localState.update { it.copy(selectedSessionId = id) }
+    }
+
+    fun saveSessionReflection(
+        sessionId: Long,
+        mood: SleepMood?,
+        tags: Set<HabitTag>,
+        noteText: String,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.updateSessionReflection(sessionId, mood, tags, noteText)
+            localState.update { it.copy(statusMessage = "Saved morning check-in") }
+        }
     }
 
     fun deleteSession(id: Long) {
@@ -249,7 +373,7 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
             repository.deleteSession(id)
             localState.update {
                 it.copy(
-                    selectedSession = if (it.selectedSession?.session?.id == id) null else it.selectedSession,
+                    selectedSessionId = if (it.selectedSessionId == id) null else it.selectedSessionId,
                     statusMessage = "Session removed",
                 )
             }
@@ -261,6 +385,39 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
             repository.deleteSimulatedSessions()
             localState.update { it.copy(statusMessage = "Cleared simulated nights") }
         }
+    }
+
+    fun buildJsonBackup(): String = SleepBackupCodec.exportJson(uiState.value.sessions)
+
+    fun buildCsvBackup(): String = SleepBackupCodec.exportCsv(uiState.value.sessions)
+
+    fun markBackupExported(formatLabel: String) {
+        updateRules { it.copy(lastBackupMs = System.currentTimeMillis()) }
+        localState.update { it.copy(statusMessage = "$formatLabel backup saved") }
+    }
+
+    fun importJsonBackup(raw: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val parsed = SleepBackupCodec.importJson(raw)
+            parsed.onSuccess { bundles ->
+                val count = repository.importBackupBundles(bundles)
+                localState.update {
+                    it.copy(
+                        statusMessage = if (count > 0) {
+                            "Imported $count sleep ${if (count == 1) "night" else "nights"}"
+                        } else {
+                            "No new nights to import"
+                        },
+                    )
+                }
+            }.onFailure {
+                localState.update { it.copy(statusMessage = "Could not read backup file") }
+            }
+        }
+    }
+
+    fun showMessage(message: String) {
+        localState.update { it.copy(statusMessage = message) }
     }
 
     fun openSimulator() {
